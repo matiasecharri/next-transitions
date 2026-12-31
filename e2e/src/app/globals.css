@@ -1,0 +1,15 @@
+body {
+  margin: 0;
+}
+
+.spin {
+  width: 20px;
+  height: 20px;
+  animation: spin 100s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    margin-left: 1000px;
+  }
+}

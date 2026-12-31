@@ -1,0 +1,55 @@
+{
+  "name": "@neatika/next-transitions",
+  "version": "0.1.0",
+  "description": "Page transitions for the Next.js App Router. Exit and enter animations, even when users hit back or forward.",
+  "license": "MIT",
+  "author": "Neatika",
+  "homepage": "https://next-transitions.neatika.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/matiasecharri/next-transitions.git"
+  },
+  "keywords": [
+    "next",
+    "nextjs",
+    "app-router",
+    "page-transition",
+    "exit-animation",
+    "route-transition",
+    "gsap",
+    "react"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "prepack": "npm run build",
+    "test": "npm run build && npm test -w e2e"
+  },
+  "peerDependencies": {
+    "next": ">=15.3.0",
+    "react": ">=19.0.0",
+    "react-dom": ">=19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5"
+  },
+  "workspaces": [
+    "e2e"
+  ]
+}
