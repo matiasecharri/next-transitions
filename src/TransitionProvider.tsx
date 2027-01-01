@@ -33,18 +33,49 @@ import type {
 } from "./types.js";
 
 export interface TransitionProviderProps {
+  /** Has to include the element that `root` matches. */
   children: ReactNode;
-  /** Selector of the element that wraps the page. */
+  /**
+   * Selector of the element that wraps the page.
+   *
+   * @defaultValue `"main"`
+   */
   root?: string;
-  /** Whether browser back/forward plays the exit animation. */
+  /**
+   * Whether browser back/forward plays the exit animation. `auto` skips it when
+   * the browser already animated the navigation, as phones do for swipe back.
+   *
+   * Read more: [Back and forward](https://next-transitions.neatika.com/docs#back-and-forward)
+   *
+   * @defaultValue `"auto"`
+   */
   browserExit?: BrowserAnimation;
-  /** Whether browser back/forward plays the enter animation. */
+  /**
+   * Whether browser back/forward plays the enter animation. `auto` skips it when
+   * the browser already animated the navigation, as phones do for swipe back.
+   *
+   * Read more: [Back and forward](https://next-transitions.neatika.com/docs#back-and-forward)
+   *
+   * @defaultValue `"auto"`
+   */
   browserEnter?: BrowserAnimation;
-  /** Longest an exit may hold the navigation back, in ms. */
+  /**
+   * Longest an exit may hold the navigation back, in ms.
+   *
+   * @defaultValue `1500`
+   */
   maxExitMs?: number;
-  /** Longest to wait for the next page before falling back to a full load, in ms. */
+  /**
+   * Longest to wait for the next page before falling back to a full load, in ms.
+   *
+   * @defaultValue `10000`
+   */
   maxCommitMs?: number;
-  /** Skip every animation for users who ask for reduced motion. */
+  /**
+   * Skip every animation for users who ask for reduced motion.
+   *
+   * @defaultValue `true`
+   */
   respectReducedMotion?: boolean;
   /** The outgoing page is about to animate out. */
   onLeave?: (info: TransitionInfo) => void;
@@ -129,13 +160,21 @@ const findAnchor = (hash: string) => {
   }
 };
 
+// link          new URL -> exit on the live page -> route changes -> reveal
+// back/forward  exit on a frozen copy, page swaps underneath -> reveal
+
 /**
  * Keeps the outgoing page on screen until its exit animation has finished.
+ * Mount it in a layout, around the element that `root` matches.
  *
- *   link          new URL -> exit on the live page -> route changes -> reveal
- *   back/forward  exit on a frozen copy, page swaps underneath -> reveal
+ * @example
+ * ```tsx
+ * <TransitionProvider>
+ *   <main>{children}</main>
+ * </TransitionProvider>
+ * ```
  *
- * Mount it in a layout, around the element matched by `root`.
+ * Read more: [TransitionProvider](https://next-transitions.neatika.com/docs#transition-provider)
  */
 export const TransitionProvider = ({
   children,

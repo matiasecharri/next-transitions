@@ -2,16 +2,9 @@
 
 import { createContext } from "react";
 
-import type {
-  ExitCallback,
-  NavigateOptions,
-  TransitionContext,
-  TransitionPhase,
-} from "./types.js";
+import type { ExitCallback, PageTransition, TransitionContext } from "./types.js";
 
-export interface ProviderValue {
-  phase: TransitionPhase;
-  navigate: (href: string, options?: NavigateOptions) => void;
+export interface ProviderValue extends PageTransition {
   registerExit: (callback: ExitCallback) => () => void;
   /** Describes the navigation that brought `pathname` in, for enter callbacks. */
   getEnter: (pathname: string) => {

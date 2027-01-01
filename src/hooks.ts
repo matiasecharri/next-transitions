@@ -5,7 +5,7 @@ import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 
 import { attempt, dispose, finish } from "./animations.js";
 import { PageTransitionContext } from "./context.js";
-import type { EnterCallback, ExitCallback } from "./types.js";
+import type { EnterCallback, ExitCallback, PageTransition } from "./types.js";
 
 export const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -18,16 +18,42 @@ const useProvider = (hook: string) => {
   return value;
 };
 
-/** Current phase, plus `navigate()` for transitions not started by a link. */
-export const usePageTransition = () => {
+/**
+ * Starts a transition from code, and tells whether one is playing.
+ *
+ * @example
+ * ```tsx
+ * const { phase, navigate } = usePageTransition();
+ *
+ * <button disabled={phase === "leaving"} onClick={() => navigate("/about")}>
+ *   About
+ * </button>
+ * ```
+ *
+ * Read more: [usePageTransition](https://next-transitions.neatika.com/docs#use-page-transition)
+ */
+export const usePageTransition = (): PageTransition => {
   const { phase, navigate } = useProvider("usePageTransition");
   return { phase, navigate };
 };
 
 /**
- * Plays when the page is left. Works in any client component: every exit
- * registered at that moment runs in parallel, and the route waits for all of
- * the animations they return.
+ * Plays when the page is left. The route waits for the animations you return,
+ * and the exits of every component run in parallel.
+ *
+ * Reach elements with `resolve` or `visible`, not with `ref.current`: on
+ * back/forward the exit plays on a copy of the page.
+ *
+ * @example
+ * ```tsx
+ * const ref = useRef<HTMLHeadingElement>(null);
+ *
+ * usePageExit(({ resolve }) =>
+ *   gsap.to(resolve(ref), { y: 80, opacity: 0, duration: 0.4 }),
+ * );
+ * ```
+ *
+ * Read more: [usePageExit](https://next-transitions.neatika.com/docs#use-page-exit)
  */
 export const usePageExit = (callback: ExitCallback): void => {
   const { registerExit } = useProvider("usePageExit");
@@ -46,6 +72,19 @@ export const usePageExit = (callback: ExitCallback): void => {
 /**
  * Plays when the page is revealed: on first load, and after each transition once
  * the previous page is out of the way. Runs before the browser paints.
+ *
+ * Return the animations, or a cleanup function.
+ *
+ * @example
+ * ```tsx
+ * const ref = useRef<HTMLHeadingElement>(null);
+ *
+ * usePageEnter(() =>
+ *   gsap.fromTo(ref.current, { y: 80, opacity: 0 }, { y: 0, opacity: 1 }),
+ * );
+ * ```
+ *
+ * Read more: [usePageEnter](https://next-transitions.neatika.com/docs#use-page-enter)
  */
 export const usePageEnter = (callback: EnterCallback): void => {
   const { phase, getEnter, shouldAnimate } = useProvider("usePageEnter");

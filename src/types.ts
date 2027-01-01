@@ -22,6 +22,10 @@ export interface TransitionInfo {
   from: string | null;
   /** Pathname being entered, without `basePath`. */
   to: string;
+  /**
+   * What caused the change: `link`, `browser` (back/forward), `router`
+   * (`next/link`, `router.push`) or `load` (first page of the visit).
+   */
   trigger: TransitionTrigger;
   /** `back` only when `trigger` is `browser` and the visitor went back. */
   direction: TransitionDirection;
@@ -71,15 +75,43 @@ export type EnterCallback = (
 ) => AnimationResult | (() => void);
 
 export interface NavigateOptions {
-  /** Replace the current history entry instead of adding one. */
+  /**
+   * Replace the current history entry instead of adding one.
+   *
+   * @defaultValue `false`
+   */
   replace?: boolean;
-  /** Set to `false` to keep the scroll position. */
+  /**
+   * Set to `false` to keep the scroll position.
+   *
+   * @defaultValue `true`
+   */
   scroll?: boolean;
 }
 
+export interface PageTransition {
+  /**
+   * `leaving` while the page is left, until the next one is revealed. `idle` the
+   * rest of the time. In CSS, `html[data-page-transition="leaving"]`.
+   */
+  phase: TransitionPhase;
+  /**
+   * Goes to `href` with a transition, like a `TransitionLink`.
+   *
+   * @example
+   * ```tsx
+   * navigate("/about", { replace: true });
+   * ```
+   */
+  navigate: (href: string, options?: NavigateOptions) => void;
+}
+
 export interface BrowserNavigation {
+  /** Pathname being left, without `basePath`. */
   from: string;
+  /** Pathname being entered, without `basePath`. */
   to: string;
+  /** Whether the visitor went back or forward. */
   direction: TransitionDirection;
   /** The browser already animated this navigation itself (swipe back). */
   hasUAVisualTransition: boolean;
