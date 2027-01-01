@@ -11,10 +11,15 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { dispose, prefersReducedMotion, whenFinished } from "./animations.js";
+import {
+  attempt,
+  dispose,
+  prefersReducedMotion,
+  whenFinished,
+} from "./animations.js";
 import { PageTransitionContext, type ProviderValue } from "./context.js";
 import { createGhost, type Ghost } from "./ghost.js";
-import { createHistoryPosition } from "./history.js";
+import { createHistoryPosition, getEntryId } from "./history.js";
 import { useIsomorphicLayoutEffect } from "./hooks.js";
 import { createTransitionContext } from "./scope.js";
 import type {
@@ -56,6 +61,13 @@ interface Navigation {
   /** The next page appears in its final state. */
   skipsEnter: boolean;
   isPushed: boolean;
+  /** The route cannot change until this is resolved. See `push`. */
+  hold: Promise<void> | null;
+  release: () => void;
+  /** Where the history was, to notice an entry that is not of this navigation. */
+  entryId?: string | number;
+  /** The address of the page that is left. */
+  leftHref: string;
   /** The history entry of the target exists already. See `claimEntry`. */
   hasEntry: boolean;
   /** React has acknowledged the push, so "not pending" now means "committed". */
@@ -65,13 +77,57 @@ interface Navigation {
   commitTimer?: ReturnType<typeof setTimeout>;
 }
 
+/** Every navigation goes forward, except back in the browser. */
+const forwardInfo = (
+  from: string | null,
+  to: string,
+  trigger: TransitionInfo["trigger"],
+): TransitionInfo => ({
+  from,
+  to,
+  trigger,
+  direction: "forward",
+  hasUAVisualTransition: false,
+});
+
+/** Whether the page that is left is still playing its exit. */
+const isHeld = (nav: Navigation) => nav.hold !== null && !nav.isExitDone;
+
+const createHold = () => {
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { hold, release };
+};
+
 const trimSlash = (path: string) => path.replace(/\/+$/, "") || "/";
 const isAllowed = (mode: BrowserAnimation, navigation: BrowserNavigation) =>
   typeof mode === "function"
-    ? mode(navigation)
+    ? Boolean(attempt("browserExit or browserEnter", () => mode(navigation)))
     : mode === "always" ||
       (mode === "auto" && !navigation.hasUAVisualTransition);
+
+/** The router of Next blocks the first. The second would open as a page of the site. */
+const BLOCKED_PROTOCOLS = ["javascript:", "blob:"];
+
+const isNext15 = () =>
+  (window as { next?: { version?: string } }).next?.version?.startsWith("15.");
+
+/** Links whose address depends on the current one. */
+const RELATIVE_LINKS = 'a[href^="?"], a[href^="#"]';
 const isSamePath = (a: string, b: string) => trimSlash(a) === trimSlash(b);
+
+const findAnchor = (hash: string) => {
+  const id = hash.slice(1);
+  if (!id) return null;
+  try {
+    return document.getElementById(decodeURIComponent(id));
+  } catch {
+    // Not a valid encoding, such as `#50%`.
+    return document.getElementById(id);
+  }
+};
 
 /**
  * Keeps the outgoing page on screen until its exit animation has finished.
@@ -111,13 +167,7 @@ export const TransitionProvider = ({
   const navigation = useRef<Navigation | null>(null);
   const committed = useRef({ pathname, isPending });
   const lastEnter = useRef<{ info: TransitionInfo; isSkipped: boolean }>({
-    info: {
-      from: null,
-      to: pathname,
-      trigger: "load",
-      direction: "forward",
-      hasUAVisualTransition: false,
-    },
+    info: forwardInfo(null, pathname, "load"),
     isSkipped: false,
   });
   const basePath = useRef("");
@@ -148,6 +198,7 @@ export const TransitionProvider = ({
   const reveal = useCallback(
     (nav: Navigation, isInEffect: boolean) => {
       navigation.current = null;
+      nav.release();
       clearTimeout(nav.commitTimer);
 
       // Redirects can land somewhere other than the address asked for.
@@ -160,16 +211,18 @@ export const TransitionProvider = ({
       const page = getRoot();
       // Back/forward is left to the browser, which restores the old position.
       if (nav.target && nav.target.options.scroll !== false) {
-        const { hash } = nav.target.url;
-        const anchor =
-          hash && document.getElementById(decodeURIComponent(hash.slice(1)));
+        const anchor = findAnchor(nav.target.url.hash);
         if (anchor) anchor.scrollIntoView({ behavior: "instant" });
         else window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       }
       scroll.current = { x: window.scrollX, y: window.scrollY };
 
       // The clicked link is gone, which drops focus back to the document start.
-      if (document.activeElement === document.body && page !== document.body) {
+      // With `cacheComponents` it is only hidden, and loses the focus later.
+      const focused = document.activeElement;
+      const isFocusLost =
+        focused === document.body || focused?.getClientRects().length === 0;
+      if (isFocusLost && page !== document.body) {
         if (!page.hasAttribute("tabindex")) {
           page.tabIndex = -1;
           page.style.outline = "none";
@@ -177,7 +230,7 @@ export const TransitionProvider = ({
         page.focus({ preventScroll: true });
       }
 
-      settings.current.onReveal?.(nav.info);
+      attempt("onReveal", () => settings.current.onReveal?.(nav.info));
 
       // The enter animations have to set their first frame before the browser
       // paints the uncovered page.
@@ -223,7 +276,11 @@ export const TransitionProvider = ({
    */
   const claimEntry = useCallback(
     (nav: Navigation) => {
-      if (!nav.target || (nav.target.options.replace && !nav.hasEntry)) return;
+      if (!nav.target) return;
+      if (nav.target.options.replace && !nav.hasEntry) {
+        nav.entryId = getEntryId();
+        return;
+      }
       const write = nav.hasEntry
         ? History.prototype.replaceState
         : History.prototype.pushState;
@@ -236,6 +293,7 @@ export const TransitionProvider = ({
         );
         if (!nav.hasEntry) position.push();
         nav.hasEntry = true;
+        nav.entryId = getEntryId();
       } catch {
         // Safari limits how often this can be called. The router will push.
       }
@@ -262,21 +320,44 @@ export const TransitionProvider = ({
     [reveal, toHref],
   );
 
+  /**
+   * Tells the router where to go, during the exit. React does not show the
+   * result of any transition until `hold` is resolved, so the route waits.
+   *
+   * The router only finishes the last navigation it was asked for, and this way
+   * it knows about all of them: a `next/link` or `router.push` in the middle of
+   * the exit replaces this one, and this one replaces those from before.
+   */
   const push = useCallback(
     (nav: Navigation) => {
       if (!nav.target) return;
-      const { href, options } = nav.target;
+      const { target } = nav;
+      const { href, options } = target;
 
       nav.isPushed = true;
-      nav.wasPending = false;
+      // If it is pending from before, React does not acknowledge it again.
+      nav.wasPending = nav.wasPending && committed.current.isPending;
       committed.current.isPending = true;
-      startCommitTimer(nav);
-      if (!options.replace && !nav.hasEntry) position.push();
-      startTransition(() => {
-        // Scrolling now would move the outgoing page; `reveal` takes care of it.
-        router[options.replace || nav.hasEntry ? "replace" : "push"](href, {
-          scroll: false,
+      if (!isHeld(nav)) startCommitTimer(nav);
+      if (!options.replace && !nav.hasEntry) {
+        position.push();
+        nav.entryId = undefined;
+      }
+      const method = options.replace || nav.hasEntry ? "replace" : "push";
+      const go = () =>
+        startTransition(async () => {
+          // Scrolling now would move the outgoing page; `reveal` takes care of it.
+          router[method](href, { scroll: false });
+          await nav.hold;
         });
+      go();
+
+      // Next 15 goes with the part of the page that it prefetched, and would load
+      // the rest after the exit. The full prefetch starts a moment later.
+      if (!isHeld(nav) || !isNext15()) return;
+      router.prefetch(href);
+      setTimeout(() => {
+        if (navigation.current === nav && nav.target === target) go();
       });
     },
     [position, router, startCommitTimer],
@@ -285,7 +366,7 @@ export const TransitionProvider = ({
   const leave = useCallback(
     async (nav: Navigation, withExit: boolean) => {
       navigation.current = nav;
-      settings.current.onLeave?.(nav.info);
+      attempt("onLeave", () => settings.current.onLeave?.(nav.info));
 
       let finished: Promise<unknown> | undefined;
       if (withExit) {
@@ -295,16 +376,15 @@ export const TransitionProvider = ({
           nav.ghost?.copies,
         );
         for (const exit of exits.current) {
-          try {
-            nav.animations.push(exit(context));
-          } catch (error) {
-            // A broken animation must not break navigation.
-            console.error("[next-transitions] exit animation failed", error);
-          }
+          nav.animations.push(attempt("exit animation", () => exit(context)));
         }
         finished = whenFinished(nav.animations);
       }
-      setPhase("leaving");
+      // Later, because the links of Next 15 call this inside a transition of
+      // their own, and that one waits for the exit.
+      queueMicrotask(() => {
+        if (navigation.current === nav) setPhase("leaving");
+      });
 
       if (finished) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -319,10 +399,11 @@ export const TransitionProvider = ({
 
       if (navigation.current !== nav || nav.isExitDone) return;
       nav.isExitDone = true;
-      if (nav.target && !nav.isPushed) push(nav);
-      else settle(false);
+      nav.release();
+      if (nav.target) startCommitTimer(nav);
+      settle(false);
     },
-    [getRoot, push, settle],
+    [getRoot, settle, startCommitTimer],
   );
 
   const navigate = useCallback(
@@ -332,6 +413,9 @@ export const TransitionProvider = ({
         href,
         `${window.location.origin}${current}${window.location.search}`,
       );
+      if (BLOCKED_PROTOCOLS.includes(url.protocol)) {
+        throw new Error(`[next-transitions] navigate() blocked a ${url.protocol} URL`);
+      }
       if (url.origin !== window.location.origin) {
         window.location.assign(url);
         return;
@@ -342,19 +426,11 @@ export const TransitionProvider = ({
 
       if (active) {
         // Changed their mind mid-exit: same exit, new destination.
-        const isWaitingToPush = active.target && !active.isPushed;
         active.target = target;
-        active.info = {
-          ...active.info,
-          to: url.pathname,
-          trigger: "link",
-          direction: "forward",
-          hasUAVisualTransition: false,
-        };
+        active.info = forwardInfo(active.info.from, url.pathname, "link");
         active.skipsEnter = false;
-        if (isWaitingToPush || active.hasEntry) claimEntry(active);
-        router.prefetch(href);
-        if (!isWaitingToPush) push(active);
+        if (isHeld(active) || active.hasEntry) claimEntry(active);
+        push(active);
         return;
       }
 
@@ -366,27 +442,22 @@ export const TransitionProvider = ({
         return;
       }
 
-      // Load the next page during the exit rather than after it.
-      router.prefetch(href);
       const nav: Navigation = {
-        info: {
-          from: current,
-          to: url.pathname,
-          trigger: "link",
-          direction: "forward",
-          hasUAVisualTransition: false,
-        },
+        ...createHold(),
+        info: forwardInfo(current, url.pathname, "link"),
         target,
         isExitDone: false,
         skipsEnter: false,
         isPushed: false,
         hasEntry: false,
         wasPending: false,
+        leftHref: window.location.href,
         animations: [],
         ghost: null,
       };
       claimEntry(nav);
       void leave(nav, shouldAnimate());
+      push(nav);
     },
     [claimEntry, leave, push, router, shouldAnimate],
   );
@@ -408,23 +479,29 @@ export const TransitionProvider = ({
     committed.current = { pathname, isPending };
 
     const nav = navigation.current;
-    if (previous !== pathname) {
-      // Without a transition, most likely `router.push`.
-      if (!nav) position.push();
-      position.sync();
-    }
+    const hasChanged = previous !== pathname;
+    // Not asked for here: a `next/link` or `router.push`, on its own or in the
+    // middle of a transition, which then ends in that page.
+    const isFromRouter = nav
+      ? (nav.entryId !== undefined && nav.entryId !== getEntryId()) ||
+        (!nav.target && hasChanged && !isSamePath(pathname, nav.info.to))
+      : hasChanged;
+    if (isFromRouter) position.push();
+    if (hasChanged || isFromRouter) position.sync();
+
     if (nav) {
+      if (isFromRouter) {
+        nav.target = null;
+        nav.hasEntry = false;
+        nav.entryId = getEntryId();
+        nav.skipsEnter = false;
+        nav.info = forwardInfo(nav.info.from, pathname, "router");
+      }
       if (isPending) nav.wasPending = true;
       settle(true);
-    } else if (previous !== pathname) {
+    } else if (hasChanged) {
       lastEnter.current = {
-        info: {
-          from: previous,
-          to: pathname,
-          trigger: "router",
-          direction: "forward",
-          hasUAVisualTransition: false,
-        },
+        info: forwardInfo(previous, pathname, "router"),
         isSkipped: false,
       };
     }
@@ -441,43 +518,71 @@ export const TransitionProvider = ({
       scroll.current = { x: window.scrollX, y: window.scrollY };
     };
 
+    // The address is already the next page's, but the links on screen are of the
+    // page that is left. Next resolves them during the click, so meanwhile the
+    // address goes back.
+    const onRelativeClick = (event: MouseEvent) => {
+      const nav = navigation.current;
+      if (!nav?.target || !nav.hasEntry) return;
+      if (!(event.target as Element).closest?.(RELATIVE_LINKS)) return;
+      if (event.eventPhase === Event.BUBBLING_PHASE) {
+        claimEntry(nav);
+        return;
+      }
+      const { state } = window.history;
+      try {
+        History.prototype.replaceState.call(window.history, state, "", nav.leftHref);
+      } catch {
+        // Safari limits how often this can be called.
+      }
+    };
+
     const onPopState = (event: PopStateEvent) => {
       const from = committed.current.pathname;
       const to = getLocationPath();
+      const active = navigation.current;
+      if (!active && isSamePath(from, to)) {
+        position.sync();
+        return;
+      }
+
       const direction = position.traverse(event);
       const hasUAVisualTransition = event.hasUAVisualTransition === true;
       const { browserExit: exitMode, browserEnter: enterMode } =
         settings.current;
       const step = { from, to, direction, hasUAVisualTransition };
-      const active = navigation.current;
 
       if (active) {
         // Back/forward in the middle of a transition wins over its target.
         active.target = null;
         active.hasEntry = false;
-        active.info = {
-          ...active.info,
-          to,
-          trigger: "browser",
-          direction,
-          hasUAVisualTransition,
-        };
+        active.entryId = getEntryId();
+        active.info = { ...step, from: active.info.from, trigger: "browser" };
         active.skipsEnter = !isAllowed(enterMode, step);
         // Without a copy there is nothing to cover the page being swapped.
         if (!active.ghost) active.isExitDone = true;
+        active.release();
         startCommitTimer(active);
         settle(false);
         return;
       }
 
-      if (isSamePath(from, to)) return;
-
       const withExit =
         shouldAnimate() && exits.current.size > 0 && isAllowed(exitMode, step);
 
       const page = getRoot();
+      if (withExit && page === document.body) {
+        console.warn(
+          `[next-transitions] root="${settings.current.root}" matches nothing inside <body>, so back and forward play no exit.`,
+        );
+      }
       const nav: Navigation = {
         info: { ...step, trigger: "browser" },
+        // The browser went already, so there is nothing to hold.
+        hold: null,
+        release: () => {},
+        entryId: getEntryId(),
+        leftHref: "",
         target: null,
         isExitDone: false,
         skipsEnter: !isAllowed(enterMode, step),
@@ -506,22 +611,31 @@ export const TransitionProvider = ({
     onScroll();
     position.sync();
     window.addEventListener("scroll", onScroll, { passive: true });
+    // Before and after the listeners of React.
+    window.addEventListener("click", onRelativeClick, { capture: true });
+    window.addEventListener("click", onRelativeClick);
     // Capture, to copy the page before Next's own listener replaces it.
     window.addEventListener("popstate", onPopState, { capture: true });
     window.addEventListener("pageshow", onPageShow);
 
     return () => {
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("click", onRelativeClick, { capture: true });
+      window.removeEventListener("click", onRelativeClick);
       window.removeEventListener("popstate", onPopState, { capture: true });
       window.removeEventListener("pageshow", onPageShow);
       const nav = navigation.current;
       if (nav) {
+        nav.release();
         clearTimeout(nav.commitTimer);
         nav.ghost?.remove();
         navigation.current = null;
+        // Of the document, so it would outlive this provider.
+        document.documentElement.dataset.pageTransition = "idle";
       }
     };
   }, [
+    claimEntry,
     getLocationPath,
     getRoot,
     leave,
@@ -551,13 +665,7 @@ export const TransitionProvider = ({
       }
       // Child effects run before this component's, so a navigation that skipped
       // the transition has not been recorded yet.
-      const unrecorded: TransitionInfo = {
-        from: info.to,
-        to: enteredPath,
-        trigger: "router",
-        direction: "forward",
-        hasUAVisualTransition: false,
-      };
+      const unrecorded = forwardInfo(info.to, enteredPath, "router");
       return {
         context: createTransitionContext(unrecorded, getRoot()),
         isSkipped: false,

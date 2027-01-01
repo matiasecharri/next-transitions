@@ -2,14 +2,22 @@ import type { TransitionDirection } from "./types.js";
 
 /** The part of the Navigation API used here. TypeScript may not know it yet. */
 interface NavigationApi {
-  currentEntry: { index: number } | null;
+  currentEntry: { index: number; key: string } | null;
 }
 
 const KEY = "__transitionPosition";
 
-const readIndex = (): number | undefined =>
-  (window as unknown as { navigation?: NavigationApi }).navigation?.currentEntry
-    ?.index;
+const readEntry = () =>
+  (window as unknown as { navigation?: NavigationApi }).navigation?.currentEntry;
+
+const readIndex = (): number | undefined => readEntry()?.index;
+
+/**
+ * Changes when an entry is added, and not when the current one is replaced.
+ * Without the Navigation API, only as long as the history is not full (50).
+ */
+export const getEntryId = (): string | number =>
+  readEntry()?.key ?? window.history.length;
 
 const readMark = (state: unknown): number | undefined => {
   const mark = (state as Record<string, unknown> | null)?.[KEY];
@@ -51,10 +59,18 @@ export const createHistoryPosition = () => {
       }
     },
 
-    /** Which way a `popstate` went. An unknown entry counts as going back. */
+    /**
+     * Which way a `popstate` went. An unknown entry counts as going back, unless
+     * there is nothing behind.
+     */
     traverse: (event: PopStateEvent): TransitionDirection => {
       const next = readIndex() ?? readMark(event.state);
-      if (next === undefined) return "back";
+      if (next === undefined) {
+        // One step, so that the entries after it still count as forward.
+        const isFirst = position === 0;
+        position += isFirst ? 1 : -1;
+        return isFirst ? "forward" : "back";
+      }
       const direction = next > position ? "forward" : "back";
       position = next;
       return direction;

@@ -1,9 +1,12 @@
 {
   "name": "@neatika/next-transitions",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Page transitions for the Next.js App Router. Exit and enter animations, even when users hit back or forward.",
   "license": "MIT",
-  "author": "Neatika",
+  "author": "Matías Echarri (https://github.com/matiasecharri)",
+  "contributors": [
+    "Lucio Jaime (https://github.com/luciojaimedev)"
+  ],
   "homepage": "https://next-transitions.neatika.com",
   "repository": {
     "type": "git",

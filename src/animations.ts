@@ -8,6 +8,16 @@ interface Controls {
   kill?: () => unknown;
 }
 
+/** Runs code of the site. If it throws, the page still has to change. */
+export const attempt = <T>(what: string, run: () => T): T | undefined => {
+  try {
+    return run();
+  } catch (error) {
+    console.error(`[next-transitions] ${what} failed`, error);
+    return undefined;
+  }
+};
+
 const toList = (result: unknown): unknown[] =>
   (Array.isArray(result) ? result : [result]).filter(Boolean);
 
@@ -31,38 +41,45 @@ export const whenFinished = (results: AnimationResult[]): Promise<unknown> =>
  */
 export const dispose = (result: unknown): void => {
   if (typeof result === "function") {
-    result();
+    attempt("cleanup", () => result());
     return;
   }
 
-  for (const item of toList(result)) {
-    if (isWebAnimation(item)) {
-      // Cancelling rejects `finished`; nobody is listening for that any more.
-      item.finished.catch(() => {});
-      item.cancel();
-      continue;
-    }
+  // One by one, so that an error does not leave the rest in place.
+  for (const item of toList(result)) attempt("undoing an animation", () => undo(item));
+};
 
-    const controls = item as Controls;
-    if (controls.revert) controls.revert();
-    else if (controls.cancel) controls.cancel();
-    else controls.kill?.();
+const undo = (item: unknown): void => {
+  if (isWebAnimation(item)) {
+    // Cancelling rejects `finished`; nobody is listening for that any more.
+    item.finished.catch(() => {});
+    item.cancel();
+    return;
   }
+
+  const controls = item as Controls;
+  if (controls.revert) controls.revert();
+  else if (controls.cancel) controls.cancel();
+  else controls.kill?.();
 };
 
 /** Jumps to the last frame, for content that should simply be there. */
 export const finish = (result: unknown): void => {
   for (const item of toList(result)) {
-    if (isWebAnimation(item)) {
-      // Endless animations have no last frame. They just keep running.
-      if (item.effect?.getComputedTiming().endTime !== Infinity) item.finish();
-      continue;
-    }
-
-    const controls = item as Controls;
-    if (controls.complete) controls.complete();
-    else controls.progress?.(1);
+    attempt("finishing an animation", () => complete(item));
   }
+};
+
+const complete = (item: unknown): void => {
+  if (isWebAnimation(item)) {
+    // Endless animations have no last frame. They just keep running.
+    if (item.effect?.getComputedTiming().endTime !== Infinity) item.finish();
+    return;
+  }
+
+  const controls = item as Controls;
+  if (controls.complete) controls.complete();
+  else controls.progress?.(1);
 };
 
 export const prefersReducedMotion = (): boolean =>

@@ -4,10 +4,12 @@ import {
   TransitionProvider,
   type TransitionProviderProps,
 } from "@neatika/next-transitions";
+import type { useRouter } from "next/navigation";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
-type Modes = Pick<TransitionProviderProps, "browserExit" | "browserEnter">;
+type AppRouterInstance = ReturnType<typeof useRouter>;
+type Modes = Pick<TransitionProviderProps, "root" | "browserExit" | "browserEnter">;
 
 declare global {
   interface Window {
@@ -15,6 +17,11 @@ declare global {
     /** Which way each exit and enter was told to go. */
     directions: string[];
     setModes: (modes: Modes) => void;
+    navigate: (href: string) => void;
+    navigateInTransition: (href: string) => void;
+    router: AppRouterInstance;
+    /** The callback that throws, to check that the page survives it. */
+    broken?: "onLeave" | "onReveal" | "enter" | "cleanup" | "revert" | "complete";
   }
 }
 
@@ -24,6 +31,10 @@ export const log = (entry: string) => {
 
 export const logDirection = (entry: string) => {
   (window.directions ??= []).push(entry);
+};
+
+export const breakIf = (callback: Window["broken"]) => {
+  if (window.broken === callback) throw new Error(`broken ${callback}`);
 };
 
 export const Providers = ({ children }: { children: ReactNode }) => {
@@ -36,8 +47,14 @@ export const Providers = ({ children }: { children: ReactNode }) => {
   return (
     <TransitionProvider
       {...modes}
-      onLeave={({ from, to, trigger }) => log(`leave ${from}>${to} ${trigger}`)}
-      onReveal={({ from, to, trigger }) => log(`reveal ${from}>${to} ${trigger}`)}
+      onLeave={({ from, to, trigger }) => {
+        log(`leave ${from}>${to} ${trigger}`);
+        breakIf("onLeave");
+      }}
+      onReveal={({ from, to, trigger }) => {
+        log(`reveal ${from}>${to} ${trigger}`);
+        breakIf("onReveal");
+      }}
     >
       {children}
     </TransitionProvider>

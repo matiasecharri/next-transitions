@@ -6,7 +6,7 @@ users hit back or forward.
 The old page animates out, the route changes, the new page animates in.
 
 - Any animation library: GSAP, Motion, or the browser's own `element.animate()`
-- Under 5 kB gzipped, no dependencies besides Next (15.3+) and React (19+)
+- About 5 kB gzipped, no dependencies besides Next (15.3+) and React (19+)
 - On back/forward, the exit and the enter are each optional
 
 ```sh
@@ -155,7 +155,7 @@ also available in CSS as `html[data-page-transition="leaving"]`.
 ## How it works
 
 - **Links:** the URL changes at once, the exit plays on the real page while the next
-  one prefetches, and only then does the route change. The URL goes first because
+  one loads, and only then does the route change. The URL goes first because
   phones photograph the page at that moment, to show it during a swipe back.
 - **Back/forward:** the browser changes the URL before telling the page, so there
   is nothing to hold. A frozen copy of the page is placed exactly on top, the exit
@@ -171,8 +171,10 @@ also available in CSS as `html[data-page-transition="leaving"]`.
 - The copy goes next to the page element, so keep global styles that depend on
   the route out of `usePathname()`. Change them in `onReveal`.
 - Pressing back during a link's exit cancels it and brings the page back.
+- With several clicks in a row, the last one wins, with `next/link` and `router.push` too.
 - Going back to a different site, or closing the tab, cannot be animated.
 - Changing only the query or the hash does not play a transition.
+- A `startTransition` of your own, started during a link's exit, waits for the exit too.
 
 ## Development
 
@@ -184,3 +186,9 @@ npm test   # builds the library, then runs the browser tests in Chrome, Edge and
 The tests are in `e2e`, and use the Chrome and Edge that you have installed. For Firefox
 and Safari (WebKit), run `npx playwright install firefox webkit` once in `e2e`, then set
 `ALL_BROWSERS=1`.
+
+## Credits
+
+Created by [Matías Echarri](https://github.com/matiasecharri), with
+[Lucio Jaime](https://github.com/luciojaimedev) as a collaborator, at
+[Neatika](https://neatika.com).

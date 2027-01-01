@@ -5,7 +5,10 @@ import Link from "next/link";
 import { TransitionLink, usePageEnter, usePageExit } from "@neatika/next-transitions";
 import { useEffect, useRef } from "react";
 
-import { log, logDirection } from "./Providers";
+import { breakIf, log, logDirection } from "./Providers";
+
+/** `then` of an animation that is over already. */
+const done = (resolve: () => void) => resolve();
 
 /** A tall page whose box fades with the browser's API and title with GSAP. */
 export const Screen = ({ name }: { name: string }) => {
@@ -32,6 +35,12 @@ export const Screen = ({ name }: { name: string }) => {
   usePageEnter(({ from, trigger, direction }) => {
     logDirection(`enter ${name} ${direction}`);
     log(`enter ${name} from=${from} ${trigger}`);
+    breakIf("enter");
+    if (window.broken === "cleanup") return () => breakIf("cleanup");
+    if (window.broken === "revert") return { then: done, revert: () => breakIf("revert") };
+    if (window.broken === "complete") {
+      return { then: done, complete: () => breakIf("complete") };
+    }
     return [
       box.current!.animate({ opacity: [0, 1] }, { duration: 300 }),
       gsap.fromTo(title.current, { y: 50 }, { y: 0, duration: 0.2, delay: 0.1 }),
@@ -59,7 +68,10 @@ export const Screen = ({ name }: { name: string }) => {
       <TransitionLink href="/b" replace>
         replace b
       </TransitionLink>{" "}
-      <Link href="/b">plain b</Link>
+      <Link href="/b">plain b</Link>{" "}
+      <Link href="/">plain home</Link>{" "}
+      <Link href="/slow">plain slow</Link>{" "}
+      <Link href="?q=2">plain query</Link>
       <div id="anchor" style={{ height: 1500 }}>
         anchor
       </div>

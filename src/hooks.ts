@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 
-import { dispose, finish } from "./animations.js";
+import { attempt, dispose, finish } from "./animations.js";
 import { PageTransitionContext } from "./context.js";
 import type { EnterCallback, ExitCallback } from "./types.js";
 
@@ -67,7 +67,7 @@ export const usePageEnter = (callback: EnterCallback): void => {
     if (!shouldAnimate()) return;
 
     const { context, isSkipped } = getEnter(pathname);
-    result.current = latest.current(context);
+    result.current = attempt("enter animation", () => latest.current(context));
     // Still created, because the start state may be hidden in CSS.
     if (isSkipped) finish(result.current);
     // `pathname` only describes the navigation; the phase is what triggers it.
