@@ -1,5 +1,7 @@
 # @neatika/next-transitions
 
+[![A page folds into an origami crane and leaves. Let the page leave first.](https://raw.githubusercontent.com/matiasecharri/next-transitions/main/.github/cover.png)](https://next-transitions.neatika.com)
+
 https://www.npmjs.com/package/@neatika/next-transitions
 
 Page transitions for the Next.js App Router. Exit and enter animations, even when
