@@ -199,5 +199,6 @@ and Safari (WebKit), run `npx playwright install firefox webkit` once in `e2e`, 
 ## Credits
 
 Created by [Matías Echarri](https://github.com/matiasecharri), with
-[Lucio Jaime](https://github.com/luciojaimedev) as a collaborator, at
+[Lucio Jaime](https://github.com/luciojaimedev) and
+[Diana Vodopivec](https://github.com/dianavodopivec) as collaborators, at
 [Neatika](https://neatika.com).
