@@ -389,11 +389,13 @@ export const TransitionProvider = ({
           router[method](href, { scroll: false });
           await nav.hold;
         });
-      go();
+      if (!isHeld(nav) || !isNext15()) {
+        go();
+        return;
+      }
 
       // Next 15 goes with the part of the page that it prefetched, and would load
       // the rest after the exit. The full prefetch starts a moment later.
-      if (!isHeld(nav) || !isNext15()) return;
       router.prefetch(href);
       setTimeout(() => {
         if (navigation.current === nav && nav.target === target) go();

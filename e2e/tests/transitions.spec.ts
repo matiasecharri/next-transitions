@@ -278,6 +278,22 @@ test("a slow page is waited for", async ({ page }) => {
   expect(await seen(page)).toEqual(["home", "slow"]);
 });
 
+test("a page that was not prefetched is asked for once", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname === "/base/slow" && searchParams.has("_rsc")) requests.push(request.url());
+  });
+  await open(page, "/base/cold");
+  // Long enough for the link to be prefetched, if it was going to be.
+  await page.waitForTimeout(500);
+  expect(requests).toEqual([]);
+
+  await click(page, "to slow");
+  await settled(page, "slow");
+  expect(requests).toHaveLength(1);
+});
+
 test("a page with loading.tsx enters once it streams in", async ({ page }) => {
   await open(page);
   await click(page, "to loads");

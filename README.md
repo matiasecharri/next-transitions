@@ -108,6 +108,9 @@ first enter has to be in CSS:
 
 With GSAP, use `fromTo`, since `from` would read the hidden state as the end state.
 
+If an enter callback throws, the page still changes, but whatever this CSS hid stays
+hidden.
+
 ## Back and forward
 
 ```tsx
@@ -176,6 +179,8 @@ also available in CSS as `html[data-page-transition="leaving"]`.
   the route out of `usePathname()`. Change them in `onReveal`.
 - Pressing back during a link's exit cancels it and brings the page back.
 - With several clicks in a row, the last one wins, with `next/link` and `router.push` too.
+- During an exit the address is already the next page's, so give `router.push` a full
+  path: `/products?q=3`, not `?q=3`.
 - Going back to a different site, or closing the tab, cannot be animated.
 - Changing only the query or the hash does not play a transition.
 - A `startTransition` of your own, started during a link's exit, waits for the exit too.
