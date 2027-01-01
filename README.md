@@ -4,8 +4,8 @@
 
 https://www.npmjs.com/package/@neatika/next-transitions
 
-Page transitions for the Next.js App Router. Exit and enter animations, even when
-users hit back or forward.
+Page transitions for the Next.js App Router. Exit and enter animations, even with
+the browser's back and forward buttons.
 
 The old page animates out, the route changes, the new page animates in.
 

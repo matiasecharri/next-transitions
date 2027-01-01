@@ -1,7 +1,7 @@
 {
   "name": "@neatika/next-transitions",
   "version": "0.1.3",
-  "description": "Page transitions for the Next.js App Router. Exit and enter animations, even when users hit back or forward.",
+  "description": "Page transitions for the Next.js App Router. Exit and enter animations, even with the browser's back and forward buttons.",
   "license": "MIT",
   "author": "Matías Echarri (https://github.com/matiasecharri)",
   "contributors": [
