@@ -1,5 +1,7 @@
 # @neatika/next-transitions
 
+https://www.npmjs.com/package/@neatika/next-transitions
+
 Page transitions for the Next.js App Router. Exit and enter animations, even when
 users hit back or forward.
 
